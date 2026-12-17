@@ -1,9 +1,10 @@
+
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://resolveiq-backend.vercel.app/:path*"
+      "destination": "https://resolveiq-0mu7.onrender.com/:path*"
     }
   ]
 }
