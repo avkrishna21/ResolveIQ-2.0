@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   ArrowLeft,
@@ -29,6 +29,7 @@ import { ConfidenceChip } from "../components/domain/ConfidenceChip";
 import { ConfidenceMeter } from "../components/domain/ConfidenceMeter";
 import { EnvText, hasEnvLabel } from "../components/domain/EnvText";
 import { EvidenceCard } from "../components/domain/EvidenceCard";
+import { StorageBadge } from "../components/domain/StorageBadge";
 import { HypothesisCard } from "../components/domain/HypothesisCard";
 import { Pipeline } from "../components/domain/Pipeline";
 import { Provenance } from "../components/domain/Provenance";
@@ -36,22 +37,62 @@ import { SeverityBadge, StatusBadge } from "../components/domain/SeverityBadge";
 import { VerificationBadge } from "../components/domain/VerificationBadge";
 import { PageHeader } from "../components/layout/PageHeader";
 import { Badge } from "../components/ui/Badge";
-import { Banner } from "../components/ui/Banner";
+import { Banner, ErrorBanner } from "../components/ui/Banner";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Markdown } from "../components/ui/Markdown";
+import { SkeletonLines } from "../components/ui/Skeleton";
 import { historyStore, useHistory, type FailedEntry, type SucceededEntry } from "../lib/history";
 import { formatDateTime, formatDuration, pluralize } from "../lib/format";
 import { groupByIncident, isEnvironmentField, mentionsFailedFix, parseFactText, sourceIncidentId, typeBreakdown } from "../lib/memory";
 import { parseReport, type FailedFixItem, type ParsedReport, type ReportSection } from "../lib/report";
 import { failedStageFor, statusesForRun, type StageId } from "../lib/workflow";
 
+type SavedLookup = { id: string; phase: "loading" | "missing" | "error"; error?: unknown };
+
 export function ReportPage() {
   const { id = "" } = useParams();
   useHistory(); // re-render if history changes (e.g. deleted in another tab)
   const entry = historyStore.get(id);
   const navigate = useNavigate();
+  // Not in this browser: ask the backend for the saved record (exact stored report).
+  const [lookup, setLookup] = useState<SavedLookup | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!id || historyStore.get(id)) return;
+    let live = true;
+    setLookup({ id, phase: "loading" });
+    historyStore
+      .fetchSaved(id)
+      .then((found) => live && setLookup(found ? null : { id, phase: "missing" }))
+      .catch((error) => live && setLookup({ id, phase: "error", error }));
+    return () => {
+      live = false;
+    };
+  }, [id, attempt]);
+
+  if (!entry && (!lookup || lookup.id !== id || lookup.phase === "loading")) {
+    return (
+      <Card>
+        <SkeletonLines lines={4} />
+      </Card>
+    );
+  }
+
+  if (!entry && lookup?.phase === "error") {
+    return (
+      <>
+        <BackLink />
+        <ErrorBanner
+          error={lookup.error}
+          onRetry={() => setAttempt((n) => n + 1)}
+          hint="This report is not in this browser, and the saved copy could not be loaded."
+        />
+      </>
+    );
+  }
 
   if (!entry) {
     return (
@@ -65,8 +106,8 @@ export function ReportPage() {
             </Button>
           }
         >
-          Reports are stored in this browser's local storage. This one may have been cleared, or it was run in another
-          browser.
+          The backend has no saved report with this id, and it is not in this browser. Failed runs and runs from before
+          history saving are kept only in the browser that ran them.
         </EmptyState>
       </Card>
     );
@@ -202,6 +243,7 @@ function SucceededReport({ entry }: { entry: SucceededEntry }) {
         <div className="row" style={{ marginTop: 14 }}>
           <VerificationBadge verified={response.production_resolution_verified} />
           {request.service && <Badge square>{request.service}</Badge>}
+          <StorageBadge entry={entry} />
           <span className="xsmall faint">
             {formatDateTime(entry.createdAt)} · {formatDuration(entry.durationMs)}
           </span>

@@ -5,28 +5,43 @@ Endpoints:
   GET  /health            -> is the server up, and did the bank check succeed?
   POST /incidents         -> store an incident in Hindsight (real retain call)
   POST /incidents/search  -> search incidents in Hindsight (real recall call)
+  POST /incidents/investigate -> recall evidence, ask Groq, save the run (best-effort)
+  GET  /investigations    -> saved investigation records, newest first (paginated)
+  GET  /investigations/{run_id} -> one saved investigation record, exactly as stored
 
 Run it with:  uvicorn main:app --reload
 Interactive docs: http://127.0.0.1:8000/docs
 """
 
+import asyncio
+import logging
+import time
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from hindsight_client_api.exceptions import ApiException
 from pydantic import BaseModel, Field
 from groq import Groq
 
 from config import load_settings
-from memory import IncidentMemory
+from memory import IncidentMemory, InvalidCursorError, StoredRecordError
+
+log = logging.getLogger("resolveiq")
 
 # ---------- Startup / shutdown ----------
 
 # Shared state, filled in when the app starts.
-state: dict = {"memory": None, "bank_ready": False, "bank_error": None}
+state: dict = {
+    "memory": None,
+    "bank_ready": False,
+    "bank_error": None,
+    # Investigation history uses its own bank; a problem there never blocks investigations.
+    "history_ready": False,
+    "history_error": None,
+}
 
 
 @asynccontextmanager
@@ -39,6 +54,11 @@ async def lifespan(app: FastAPI):
         state["bank_ready"] = True
     except Exception as e:  # keep server running so /health can show the problem
         state["bank_error"] = _describe_error(e)
+    try:
+        await memory.investigations.ensure_bank()
+        state["history_ready"], state["history_error"] = True, None
+    except Exception as e:  # history is optional: investigations keep working without it
+        state["history_ready"], state["history_error"] = False, _describe_error(e)
     yield
     await memory.close()
 
@@ -91,6 +111,27 @@ def _get_memory() -> IncidentMemory:
     return state["memory"]
 
 
+def _get_history():
+    if not state["history_ready"]:
+        raise HTTPException(503, f"Investigation history not available: {state['history_error']}")
+    return state["memory"].investigations
+
+
+SAVE_TIMEOUT_S = 10.0
+
+
+async def _save_investigation(record: dict) -> bool:
+    """Best-effort: a save failure is logged and reported as False, never raised."""
+    if not state["history_ready"]:
+        return False
+    try:
+        await asyncio.wait_for(state["memory"].investigations.save(record), SAVE_TIMEOUT_S)
+        return True
+    except Exception as e:
+        log.warning("Saving investigation %s failed: %s", record.get("run_id"), _describe_error(e))
+        return False
+
+
 # ---------- Endpoints ----------
 
 @app.get("/health")
@@ -102,6 +143,8 @@ async def health():
         "bank_id": state["memory"].bank_id if state["memory"] else None,
         "bank_ready": state["bank_ready"],
         "bank_error": state["bank_error"],
+        "history_ready": state["history_ready"],
+        "history_error": state["history_error"],
     }
 
 @app.post("/incidents")
@@ -131,6 +174,8 @@ async def search_incidents(body: SearchIn):
 @app.post("/api/incidents/investigate")
 async def investigate_incident(body: InvestigateIn):
     memory = _get_memory()
+    started = time.monotonic()
+    created_at = datetime.now(timezone.utc).isoformat()
 
     settings = load_settings()
     if not settings.groq_api_key:
@@ -206,10 +251,60 @@ Return:
     except Exception as e:
         raise HTTPException(502, f"Groq investigation failed: {type(e).__name__}: {e}")
 
-    return {
+    run_id = str(uuid.uuid4())
+    result = {
         "incident_id": body.incident_id,
         "evidence_count": len(evidence),
         "evidence": evidence,
         "investigation": response.choices[0].message.content,
         "production_resolution_verified": False,
+        "run_id": run_id,
     }
+    # Exactly what this endpoint returns (minus history_saved), plus the request.
+    record = {
+        "schema": 1,
+        "run_id": run_id,
+        "created_at": created_at,
+        "duration_ms": int((time.monotonic() - started) * 1000),
+        "request": body.model_dump(mode="json"),
+        "response": result,
+    }
+    history_saved = await _save_investigation(record)
+    return {**result, "history_saved": history_saved}
+
+
+@app.get("/investigations")
+@app.get("/api/investigations")
+async def list_investigations(
+    limit: int = Query(20, ge=1, le=50),
+    cursor: str | None = Query(None, max_length=512),
+):
+    history = _get_history()
+    try:
+        return await history.list(limit=limit, cursor=cursor)
+    except InvalidCursorError as e:
+        raise HTTPException(422, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Listing investigations failed: {_describe_error(e)}")
+
+
+@app.get("/investigations/{run_id}")
+@app.get("/api/investigations/{run_id}")
+async def get_investigation(run_id: str):
+    # Run ids are canonical UUIDs (we generate them); anything else cannot exist.
+    try:
+        valid = str(uuid.UUID(run_id)) == run_id
+    except ValueError:
+        valid = False
+    if not valid:
+        raise HTTPException(404, "Investigation not found.")
+    history = _get_history()
+    try:
+        record = await history.get(run_id)
+    except StoredRecordError as e:
+        raise HTTPException(502, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Loading investigation failed: {_describe_error(e)}")
+    if record is None:
+        raise HTTPException(404, "Investigation not found.")
+    return record

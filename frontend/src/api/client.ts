@@ -3,9 +3,11 @@ import type {
   IncidentIn,
   InvestigateIn,
   InvestigateResult,
+  InvestigationList,
   RetainResult,
   SearchIn,
   SearchResult,
+  StoredInvestigation,
 } from "./types";
 
 /**
@@ -146,4 +148,15 @@ export const api = {
 
   investigate: (body: InvestigateIn, opts?: RequestOptions) =>
     request<InvestigateResult>("POST", "/incidents/investigate", body, { timeoutMs: 180_000, ...opts }),
+
+  listInvestigations: (params: { limit?: number; cursor?: string | null } = {}, opts?: RequestOptions) => {
+    const q = new URLSearchParams();
+    if (params.limit) q.set("limit", String(params.limit));
+    if (params.cursor) q.set("cursor", params.cursor);
+    const qs = q.toString();
+    return request<InvestigationList>("GET", `/investigations${qs ? `?${qs}` : ""}`, undefined, { timeoutMs: 30_000, ...opts });
+  },
+
+  getInvestigation: (runId: string, opts?: RequestOptions) =>
+    request<StoredInvestigation>("GET", `/investigations/${encodeURIComponent(runId)}`, undefined, { timeoutMs: 20_000, ...opts }),
 };

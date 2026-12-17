@@ -31,7 +31,7 @@ import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { StatTile } from "../components/ui/StatTile";
 import { useHealth } from "../hooks/useHealth";
-import { useHistory, type HistoryEntry } from "../lib/history";
+import { isBrowserOnly, useHistory, type HistoryEntry } from "../lib/history";
 import { formatRelative, pluralize } from "../lib/format";
 import { computeStats, confidenceOf, type ServiceSignal } from "../lib/stats";
 import { aggregateStages, type StageAggregate, type StageId, type StageMap } from "../lib/workflow";
@@ -75,7 +75,7 @@ export function OverviewPage() {
         subtitle={
           agg.submitted === 0
             ? "How every investigation flows. Stage metrics appear after your first run."
-            : `Real counts across ${pluralize(agg.submitted, "investigation")} run in this browser.`
+            : `Real counts across ${pluralize(agg.submitted, "investigation")} in your history.`
         }
         actions={
           agg.submitted > 0 &&
@@ -95,7 +95,7 @@ export function OverviewPage() {
           label="Investigations"
           icon={<Activity aria-hidden />}
           value={stats.total}
-          hint={stats.failed > 0 ? `${stats.succeeded} completed · ${stats.failed} failed` : "Run from this browser"}
+          hint={stats.failed > 0 ? `${stats.succeeded} completed · ${stats.failed} failed` : "Saved and browser-only runs"}
           accent="var(--blue)"
         />
         <StatTile
@@ -131,7 +131,7 @@ export function OverviewPage() {
 
       <div className="grid grid--main-side">
         <div className="stack">
-          <Card title="Investigation activity" icon={<BarChart3 aria-hidden />} subtitle="Investigations per day · last 14 days · this browser">
+          <Card title="Investigation activity" icon={<BarChart3 aria-hidden />} subtitle="Investigations per day · last 14 days">
             {history.length === 0 ? (
               <EmptyState icon={<BarChart3 aria-hidden />} title="No activity yet">
                 Daily investigation volume will chart here once you run one.
@@ -344,7 +344,7 @@ function RecentInvestigations({ entries }: { entries: HistoryEntry[] }) {
             </Button>
           }
         >
-          Use the workspace above. Each run is saved in this browser with the backend's exact response.
+          Use the workspace above. Each completed run is saved by the backend with its exact response.
         </EmptyState>
       ) : (
         <div className="table-wrap">
@@ -352,6 +352,7 @@ function RecentInvestigations({ entries }: { entries: HistoryEntry[] }) {
             <thead>
               <tr>
                 <th>Incident</th>
+                <th className="hide-sm">Service</th>
                 <th className="hide-sm">Evidence</th>
                 <th>Confidence</th>
                 <th>Verification</th>
@@ -370,7 +371,13 @@ function RecentInvestigations({ entries }: { entries: HistoryEntry[] }) {
                   <td>
                     <div className="cell-primary mono">{e.request.incident_id}</div>
                     <div className="cell-sub">{e.request.query}</div>
+                    {isBrowserOnly(e) && (
+                      <div className="cell-sub" title="Not saved by the backend. Kept only in this browser.">
+                        <Badge tone="amber">This browser only</Badge>
+                      </div>
+                    )}
                   </td>
+                  <td className="hide-sm">{e.request.service ? <span className="mono">{e.request.service}</span> : <span className="faint">—</span>}</td>
                   <td className="hide-sm">{e.outcome === "succeeded" ? e.response.evidence_count : "—"}</td>
                   <td>{e.outcome === "succeeded" ? <ConfidenceChip level={confidenceOf(e)} /> : <span className="faint">—</span>}</td>
                   <td>

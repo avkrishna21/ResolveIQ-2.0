@@ -81,4 +81,27 @@ export interface InvestigateResult {
   investigation: string;
   /** Only the backend may set this to true. The UI never infers it. */
   production_resolution_verified: boolean;
+  /** Server-generated id for this run. Absent on runs from before history was saved. */
+  run_id?: string;
+  /** Whether the backend saved this run to the investigations bank. Not part of stored records. */
+  history_saved?: boolean;
+}
+
+/** GET /investigations/{run_id}: one record exactly as the backend stored it. */
+export interface StoredInvestigation {
+  schema: number;
+  run_id: string;
+  created_at: string;
+  duration_ms: number;
+  request: InvestigateIn;
+  response: InvestigateResult;
+}
+
+/** GET /investigations */
+export interface InvestigationList {
+  items: StoredInvestigation[];
+  total: number;
+  next_cursor: string | null;
+  /** Listed documents that were missing or not valid records. */
+  skipped: number;
 }

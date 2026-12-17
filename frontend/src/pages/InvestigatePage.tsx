@@ -75,7 +75,8 @@ export function InvestigatePage() {
 
     try {
       const response = await api.investigate(request, { signal: ctrl.signal });
-      const id = newEntryId();
+      // The backend's run_id lets this browser copy merge with the saved record.
+      const id = response.run_id ?? newEntryId();
       historyStore.add({ id, createdAt, durationMs: Date.now() - startedAt, request, outcome: "succeeded", response });
       navigate(`/investigations/${id}`);
     } catch (err) {

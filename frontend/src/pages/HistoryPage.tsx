@@ -3,14 +3,15 @@ import { useNavigate } from "react-router";
 import { Clock, Database, History, Inbox, ScanSearch, Search, Server, ShieldAlert, Trash2 } from "lucide-react";
 import { ConfidenceChip } from "../components/domain/ConfidenceChip";
 import { SeverityBadge } from "../components/domain/SeverityBadge";
+import { StorageBadge } from "../components/domain/StorageBadge";
 import { VerificationBadge } from "../components/domain/VerificationBadge";
 import { PageHeader } from "../components/layout/PageHeader";
 import { Badge } from "../components/ui/Badge";
-import { Banner } from "../components/ui/Banner";
+import { Banner, ErrorBanner } from "../components/ui/Banner";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
-import { historyStore, isBackendVerified, useHistory, type HistoryEntry } from "../lib/history";
+import { historyStore, isBackendVerified, isBrowserOnly, useHistory, useServerHistoryStatus, type HistoryEntry } from "../lib/history";
 import { formatDateTime, formatDuration } from "../lib/format";
 import { topRecalledSeverity } from "../lib/memory";
 import { confidenceOf } from "../lib/stats";
@@ -42,7 +43,9 @@ function dayLabel(iso: string) {
 
 export function HistoryPage() {
   const history = useHistory();
+  const saved = useServerHistoryStatus();
   const navigate = useNavigate();
+  const browserOnly = useMemo(() => history.filter(isBrowserOnly).length, [history]);
   const [filter, setFilter] = useState<Filter>("all");
   const [text, setText] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
@@ -85,32 +88,45 @@ export function HistoryPage() {
           </>
         }
         title="History"
-        description="Every investigation run from this browser, with the backend's exact response and its verification status."
+        description="Investigations saved by the backend, plus runs kept only in this browser, each with the backend's exact response and its verification status."
         actions={
-          history.length > 0 &&
+          browserOnly > 0 &&
           (confirmClear ? (
             <>
               <Button variant="ghost" onClick={() => setConfirmClear(false)}>
-                Keep history
+                Keep them
               </Button>
               <Button
                 variant="danger"
                 icon={<Trash2 aria-hidden />}
                 onClick={() => {
-                  historyStore.clear();
+                  historyStore.clearBrowser();
                   setConfirmClear(false);
                 }}
               >
-                Delete all {history.length}
+                Delete {browserOnly} browser-only
               </Button>
             </>
           ) : (
-            <Button variant="ghost" icon={<Trash2 aria-hidden />} onClick={() => setConfirmClear(true)}>
-              Clear history
+            <Button
+              variant="ghost"
+              icon={<Trash2 aria-hidden />}
+              title="Clears this browser's records. Saved investigations are not deleted."
+              onClick={() => setConfirmClear(true)}
+            >
+              Clear browser-only records
             </Button>
           ))
         }
       />
+
+      {saved.phase === "error" && (
+        <ErrorBanner
+          error={saved.error}
+          onRetry={() => void historyStore.refreshSaved()}
+          hint="Saved investigations could not be loaded. Showing this browser's records only."
+        />
+      )}
 
       {counts.unverified > 0 && (
         <Banner
@@ -171,7 +187,11 @@ export function HistoryPage() {
               )
             }
           >
-            {history.length === 0 ? "Your investigation timeline is kept in this browser's local storage." : "Try a different filter or search."}
+            {history.length === 0
+              ? saved.phase === "loading"
+                ? "Loading saved investigations…"
+                : "Completed investigations are saved by the backend and appear here from any browser."
+              : "Try a different filter or search."}
           </EmptyState>
         </Card>
       ) : (
@@ -188,6 +208,14 @@ export function HistoryPage() {
               </ol>
             </section>
           ))}
+        </div>
+      )}
+
+      {saved.hasMore && (
+        <div className="row" style={{ justifyContent: "center", marginTop: 12 }}>
+          <Button disabled={saved.phase === "loading"} onClick={() => void historyStore.loadMoreSaved()}>
+            {saved.phase === "loading" ? "Loading…" : "Load older saved investigations"}
+          </Button>
         </div>
       )}
     </>
@@ -238,11 +266,10 @@ function TimelineItem({ entry: e, index, onOpen }: { entry: HistoryEntry; index:
           </div>
           <p className="tl__query">{e.request.query}</p>
           <div className="tl__meta">
-            {e.request.service && (
-              <span>
-                <Server aria-hidden /> <span className="mono">{e.request.service}</span>
-              </span>
-            )}
+            <span>
+              <Server aria-hidden />{" "}
+              {e.request.service ? <span className="mono">{e.request.service}</span> : <span className="faint">No service filter</span>}
+            </span>
             {ok && (
               <span>
                 <Database aria-hidden /> {e.response.evidence_count} evidence
@@ -260,21 +287,24 @@ function TimelineItem({ entry: e, index, onOpen }: { entry: HistoryEntry; index:
           </div>
         </div>
         <div className="tl__side">
+          <StorageBadge entry={e} />
           <VerificationBadge failed={!ok} verified={ok ? e.response.production_resolution_verified : undefined} />
           {ok && <ConfidenceChip level={confidenceOf(e)} />}
+          {isBrowserOnly(e) && (
           <Button
             variant="ghost"
             size="sm"
             iconOnly
             icon={<Trash2 aria-hidden />}
-            aria-label={`Delete ${e.request.incident_id} from history`}
-            title="Delete from history"
+            aria-label={`Delete browser-only record ${e.request.incident_id}`}
+            title="Delete this browser-only record"
             onClick={(ev) => {
               ev.stopPropagation();
               historyStore.remove(e.id);
             }}
             onKeyDown={(ev) => ev.stopPropagation()}
           />
+          )}
         </div>
       </div>
     </li>

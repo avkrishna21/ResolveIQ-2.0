@@ -138,7 +138,7 @@ function SearchPanel({ onRecord }: { onRecord: () => void }) {
           <Card
             title="Incidents your investigations have recalled"
             icon={<Database aria-hidden />}
-            subtitle="From evidence returned during investigations in this browser. Select one to recall its memories."
+            subtitle="From evidence returned during your investigations. Select one to recall its memories."
           >
             <div className="known-grid">
               {known.slice(0, 12).map((k) => (

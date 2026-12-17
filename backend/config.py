@@ -48,6 +48,9 @@ class Settings:
     hindsight_api_key: str
     hindsight_base_url: str
     hindsight_bank_id: str
+    # Separate bank for saved investigation reports. Never the incident bank, so
+    # stored reports can never come back from recall as incident evidence.
+    hindsight_investigations_bank_id: str
     groq_api_key: str | None  # optional for now - only memory features are built so far
 
     def __repr__(self) -> str:
@@ -55,6 +58,7 @@ class Settings:
         return (
             f"Settings(hindsight_base_url={self.hindsight_base_url!r}, "
             f"hindsight_bank_id={self.hindsight_bank_id!r}, "
+            f"hindsight_investigations_bank_id={self.hindsight_investigations_bank_id!r}, "
             f"hindsight_api_key=<hidden>, groq_api_key={'<set>' if self.groq_api_key else None})"
         )
 
@@ -71,10 +75,17 @@ def load_settings() -> Settings:
     if groq_key and (_looks_like_placeholder(groq_key) or not groq_key.startswith("gsk_")):
         raise ConfigError("GROQ_API_KEY is set but does not look like a real Groq key (they start with 'gsk_').")
 
+    bank_id = _require("HINDSIGHT_BANK_ID")
+    # Optional. Defaults to "<HINDSIGHT_BANK_ID>-investigations".
+    investigations_bank_id = (os.getenv("HINDSIGHT_INVESTIGATIONS_BANK_ID") or "").strip() or f"{bank_id}-investigations"
+    if investigations_bank_id == bank_id:
+        raise ConfigError("HINDSIGHT_INVESTIGATIONS_BANK_ID must be different from HINDSIGHT_BANK_ID.")
+
     return Settings(
         hindsight_api_key=_require("HINDSIGHT_API_KEY"),
         hindsight_base_url=base_url,
-        hindsight_bank_id=_require("HINDSIGHT_BANK_ID"),
+        hindsight_bank_id=bank_id,
+        hindsight_investigations_bank_id=investigations_bank_id,
         groq_api_key=groq_key,
     )
 
