@@ -1,0 +1,20 @@
+# Environment secrets
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Node
+node_modules/
+dist/
+
+# System
+.DS_Store
+*.log
