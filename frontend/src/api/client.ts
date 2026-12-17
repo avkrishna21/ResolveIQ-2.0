@@ -12,7 +12,7 @@ import type {
  * All calls go to /api/*, which the Vite dev server proxies to the FastAPI
  * backend (default http://127.0.0.1:8000). See vite.config.ts.
  */
-const API_BASE = "/api";
+const API_BASE = import.meta.env.VITE_API_URL || "/api";
 export const BACKEND_LABEL = "http://127.0.0.1:8000";
 
 export type ApiErrorKind = "network" | "timeout" | "aborted" | "http" | "parse";
