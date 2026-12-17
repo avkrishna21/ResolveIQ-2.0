@@ -9,10 +9,12 @@ import type {
 } from "./types";
 
 /**
- * All calls go to /api/*, which the Vite dev server proxies to the FastAPI
- * backend (default http://127.0.0.1:8000). See vite.config.ts.
+ * All calls go to same-origin /api/*. Locally the Vite dev server proxies it to
+ * the FastAPI backend (see vite.config.ts); on Vercel, frontend/vercel.json
+ * rewrites it to the backend deployment. Keep this same-origin: the backend has
+ * no CORS middleware, so calling its URL directly from the browser would fail.
  */
-const API_BASE = import.meta.env.VITE_API_URL || "/api";
+const API_BASE = "/api";
 export const BACKEND_LABEL = "http://127.0.0.1:8000";
 
 export type ApiErrorKind = "network" | "timeout" | "aborted" | "http" | "parse";
