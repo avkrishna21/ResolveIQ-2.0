@@ -94,6 +94,8 @@ def _get_memory() -> IncidentMemory:
 # ---------- Endpoints ----------
 
 @app.get("/health")
+@app.get("/api/health")
+
 async def health():
     return {
         "status": "ok",
@@ -102,8 +104,8 @@ async def health():
         "bank_error": state["bank_error"],
     }
 
-
 @app.post("/incidents")
+@app.post("/api/incidents")
 async def create_incident(incident: IncidentIn):
     memory = _get_memory()
     data = incident.model_dump()
@@ -115,8 +117,8 @@ async def create_incident(incident: IncidentIn):
         raise HTTPException(502, f"Retain failed: {_describe_error(e)}")
     return {"incident_id": data["incident_id"], "hindsight": result}
 
-
 @app.post("/incidents/search")
+@app.post("/api/incidents/search")
 async def search_incidents(body: SearchIn):
     memory = _get_memory()
     try:
@@ -125,8 +127,8 @@ async def search_incidents(body: SearchIn):
         raise HTTPException(502, f"Recall failed: {_describe_error(e)}")
     return {"query": body.query, "count": len(results), "results": results}
 
-
 @app.post("/incidents/investigate")
+@app.post("/api/incidents/investigate")
 async def investigate_incident(body: InvestigateIn):
     memory = _get_memory()
 
