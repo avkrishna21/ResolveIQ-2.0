@@ -18,3 +18,6 @@ dist/
 # System
 .DS_Store
 *.log
+
+# Local AI coding tool state
+.code-in/
