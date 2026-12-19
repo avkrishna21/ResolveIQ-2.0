@@ -1,0 +1,26 @@
+# Git and local tooling
+.git
+.claude
+.code-in
+.vercel
+
+# Environment secrets
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Python
+.venv
+venv
+**/__pycache__
+**/*.pyc
+
+# Node
+**/node_modules
+**/dist
+
+# System files
+.DS_Store
+**/.DS_Store
+*.log
